@@ -2451,7 +2451,7 @@
     function getLocationNotificationPhone(record) {
       if (!record) return '';
       const vacationContact = record.modo_vacaciones && record.modo_vacaciones.activo ? record.modo_vacaciones : null;
-      return vacationContact?.phone || record.telefono_2 || record.telefono_1 || '';
+      return vacationContact?.phone || record.telefono_1 || record.telefono_2 || '';
     }
 
     function openOwnerWhatsAppWithLocation(record, payload) {
