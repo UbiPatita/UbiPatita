@@ -4078,19 +4078,57 @@ async function selectPetBanner(value) {
       if (arrow) arrow.textContent = willOpen ? '−' : '＋';
     }
 
-    async function setVacationMode(active) {
-      if(!currentCollarRecord) return;
-      const name=(document.getElementById('vacation-name')?.value||'').trim();
-      const phone=(document.getElementById('vacation-phone')?.value||'').trim();
-      const note=(document.getElementById('vacation-note')?.value||'').trim();
-      if(active && (!name || !phone)){showToast('Completa el nombre y WhatsApp del cuidador.');return;}
-      const data={activo:!!active,name,phone,note,actualizado_en:new Date().toISOString()};
-      const {error}=await supabaseClient.from('collares').update({modo_vacaciones:data}).eq('id',currentCollarRecord.id);
-      if(error){showToast('No se pudo actualizar el modo vacaciones: '+error.message);return;}
-      currentCollarRecord.modo_vacaciones=data;
-      const status=document.getElementById('vacation-status'); if(status) status.textContent=active?`Activo: ${name} · +591 ${phone}`:'Modo vacaciones desactivado.';
-      showToast(active?'Modo vacaciones activado.':'Modo vacaciones desactivado.');
+async function setVacationMode(active) {
+  if (!currentCollarRecord) return;
+
+  if (!ownerSessionToken) {
+    showToast('Tu sesión de dueño no está activa. Ingresa nuevamente tu PIN.');
+    return;
+  }
+
+  const name = (document.getElementById('vacation-name')?.value || '').trim();
+  const phone = (document.getElementById('vacation-phone')?.value || '').trim();
+  const note = (document.getElementById('vacation-note')?.value || '').trim();
+
+  if (active && (!name || !phone)) {
+    showToast('Completa el nombre y WhatsApp del cuidador.');
+    return;
+  }
+
+  const data = {
+    activo: !!active,
+    name,
+    phone,
+    note,
+    actualizado_en: new Date().toISOString()
+  };
+
+  try {
+    const { error } = await supabaseClient.rpc('actualizar_ficha_dueno', {
+      p_collar_id: currentCollarRecord.id,
+      p_token: ownerSessionToken,
+      p_datos: { modo_vacaciones: data }
+    });
+
+    if (error) throw error;
+
+    currentCollarRecord.modo_vacaciones = data;
+
+    const status = document.getElementById('vacation-status');
+    if (status) {
+      status.textContent = active
+        ? `Activo: ${name} · +591 ${phone}`
+        : 'Modo vacaciones desactivado.';
     }
+
+    showToast(active
+      ? 'Modo vacaciones activado.'
+      : 'Modo vacaciones desactivado.');
+
+  } catch (err) {
+    showToast('No se pudo actualizar el modo vacaciones: ' + err.message);
+  }
+}
     function openPublicVaccinesModal(){document.getElementById('public-vaccines-modal')?.classList.remove('hidden');}
     function closePublicVaccinesModal(){document.getElementById('public-vaccines-modal')?.classList.add('hidden');}
     function syncVaccineOptionChecks(){document.querySelectorAll('.vaccine-option').forEach((el)=>{el.checked=vaccineRecords.some((v)=>String(v.nombre||'').toLowerCase()===el.value.toLowerCase());});}
