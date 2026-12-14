@@ -4022,14 +4022,32 @@
       if(theme === 'lavanda') document.body.classList.add('theme-lavender');
     }
     async function saveThemePreference(theme) {
-      if(!currentCollarRecord) return;
-      const selected = parsePetAppearance(theme);
-      applyTheme(selected);
-      const {error}=await supabaseClient.from('collares').update({tema:selected}).eq('id',currentCollarRecord.id);
-      if(error){showToast('No se pudo guardar el color: '+error.message);return;}
-      currentCollarRecord.tema=selected;
-      showToast('Color de la ficha actualizado.');
-    }
+  if (!currentCollarRecord) return;
+
+  if (!ownerSessionToken) {
+    showToast('Tu sesión de dueño no está activa. Ingresa nuevamente tu PIN.');
+    return;
+  }
+
+  const selected = parsePetAppearance(theme);
+  applyTheme(selected);
+
+  try {
+    const { error } = await supabaseClient.rpc('actualizar_ficha_dueno', {
+      p_collar_id: currentCollarRecord.id,
+      p_token: ownerSessionToken,
+      p_datos: { tema: selected }
+    });
+
+    if (error) throw error;
+
+    currentCollarRecord.tema = selected;
+    showToast('Color de la ficha actualizado.');
+
+  } catch (err) {
+    showToast('No se pudo guardar el color: ' + err.message);
+  }
+}
     function toggleVacationPanel() {
       const panel = document.getElementById('vacation-panel');
       const button = document.getElementById('vacation-panel-toggle');
