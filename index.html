@@ -3311,6 +3311,17 @@
         if (!token) throw new Error('PIN incorrecto o sesión no disponible.');
 
         ownerSessionToken = token;
+        const vacation = currentCollarRecord.modo_vacaciones || {};
+document.getElementById('vacation-name').value = vacation.name || '';
+document.getElementById('vacation-phone').value = vacation.phone || '';
+document.getElementById('vacation-note').value = vacation.note || '';
+
+const vacationStatus = document.getElementById('vacation-status');
+if (vacationStatus) {
+  vacationStatus.textContent = vacation.activo
+    ? `Activo: ${vacation.name || 'cuidador temporal'}`
+    : 'Modo vacaciones desactivado.';
+}
         if (errEl) errEl.classList.add('hidden');
         if (authBox) authBox.classList.add('hidden');
         if (unlockedBox) unlockedBox.classList.remove('hidden');
