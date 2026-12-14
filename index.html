@@ -3997,16 +3997,35 @@
     }
     function openPetBannerPicker(){document.getElementById('pet-banner-picker')?.classList.remove('hidden');}
     function closePetBannerPicker(){document.getElementById('pet-banner-picker')?.classList.add('hidden');}
-    async function selectPetBanner(value){
-      applyPetBanner(value);
-      if(currentCollarRecord){
-        const {error}=await supabaseClient.from('collares').update({banner:value}).eq('id',currentCollarRecord.id);
-        if(error){showToast('No se pudo guardar el banner. Ejecuta primero la actualización SQL.');return;}
-        currentCollarRecord.banner=value;
-        showToast('Banner actualizado.');
-      }
-      closePetBannerPicker();
+async function selectPetBanner(value) {
+  if (currentCollarRecord && !ownerSessionToken) {
+    showToast('Tu sesión de dueño no está activa. Ingresa nuevamente tu PIN.');
+    return;
+  }
+
+  applyPetBanner(value);
+
+  if (currentCollarRecord) {
+    try {
+      const { error } = await supabaseClient.rpc('actualizar_ficha_dueno', {
+        p_collar_id: currentCollarRecord.id,
+        p_token: ownerSessionToken,
+        p_datos: { banner: value }
+      });
+
+      if (error) throw error;
+
+      currentCollarRecord.banner = value;
+      showToast('Banner actualizado.');
+
+    } catch (err) {
+      showToast('No se pudo guardar el banner: ' + err.message);
+      return;
     }
+  }
+
+  closePetBannerPicker();
+}
 
     function parsePetAppearance(value) {
       // Compatibilidad: si existía un valor antiguo "color|fondo", conserva solo el color.
