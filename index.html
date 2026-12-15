@@ -4343,82 +4343,58 @@ async function setVacationMode(active) {
           estado: currentCollarRecord.estado === 'sin_activar' ? 'activo' : currentCollarRecord.estado,
         };
 
-        let missingComportamientosColumn = false;
+let missingComportamientosColumn = false;
         let missingSaludNotasColumn = false;
         let missingZonaReferenciaColumn = false;
         let missingTelefono2Column = false;
         let missingFotoUrlColumn = false;
+
         const retryPayload = { ...payload };
+        let updatedRows = null;
 
-        let { data: updatedRows, error } = await supabaseClient
-          .from('collares')
-          .update(retryPayload)
-          .eq('id', currentCollarRecord.id)
-          .select();
-
-        for (let attempt = 0; attempt < 10 && error; attempt++) {
-          const errMsg = typeof error.message === 'string' ? error.message.toLowerCase() : '';
-          let removedAny = false;
-
-          if (errMsg.includes('comportamientos') && 'comportamientos' in retryPayload) {
-            missingComportamientosColumn = true;
-            delete retryPayload.comportamientos;
-            removedAny = true;
+        if (currentCollarRecord.estado === 'sin_activar') {
+          if (!activationPinValue) {
+            throw new Error('Debes validar nuevamente el PIN de activación.');
           }
 
-          if (errMsg.includes('salud_notas') && 'salud_notas' in retryPayload) {
-            missingSaludNotasColumn = true;
-            delete retryPayload.salud_notas;
-            removedAny = true;
+          const { error } = await supabaseClient.rpc('activar_collar_seguro', {
+            p_collar_id: currentCollarRecord.id,
+            p_pin: activationPinValue,
+            p_datos: retryPayload
+          });
+
+          if (error) throw error;
+
+        } else {
+          if (!ownerSessionToken) {
+            throw new Error('Tu sesión de dueño no está activa. Ingresa nuevamente tu PIN.');
           }
 
-          if (errMsg.includes('zona_referencia') && 'zona_referencia' in retryPayload) {
-            missingZonaReferenciaColumn = true;
-            delete retryPayload.zona_referencia;
-            removedAny = true;
-          }
+          const { error } = await supabaseClient.rpc('actualizar_ficha_dueno', {
+            p_collar_id: currentCollarRecord.id,
+            p_token: ownerSessionToken,
+            p_datos: retryPayload
+          });
 
-          if (errMsg.includes('telefono_2') && 'telefono_2' in retryPayload) {
-            missingTelefono2Column = true;
-            delete retryPayload.telefono_2;
-            removedAny = true;
-          }
-
-          if (errMsg.includes('fecha_nacimiento') && 'fecha_nacimiento' in retryPayload) { delete retryPayload.fecha_nacimiento; removedAny = true; }
-          if (errMsg.includes('foto_forma') && 'foto_forma' in retryPayload) { delete retryPayload.foto_forma; removedAny = true; }
-          if (errMsg.includes('foto_url') && 'foto_url' in retryPayload) {
-            missingFotoUrlColumn = true;
-            delete retryPayload.foto_url;
-            removedAny = true;
-          }
-          ['microchip','galeria_fotos','vacunas','tema'].forEach((field) => { if(errMsg.includes(field) && field in retryPayload){ delete retryPayload[field]; removedAny=true; } });
-
-          if (!removedAny) break;
-
-          const retryRes = await supabaseClient
-            .from('collares')
-            .update(retryPayload)
-            .eq('id', currentCollarRecord.id)
-            .select();
-
-          updatedRows = retryRes.data;
-          error = retryRes.error;
+          if (error) throw error;
         }
 
-        if (error) throw error;
-
-        const { data: confirmedRecord, error: confirmErr } = await supabaseClient
-          .from('collares')
-          .select('*')
-          .eq('id', currentCollarRecord.id)
-          .single();
+        const { data: confirmedData, error: confirmErr } =
+          await supabaseClient.rpc('obtener_ficha_publica', {
+            p_collar_id: currentCollarRecord.id
+          });
 
         if (confirmErr) throw confirmErr;
 
-        const savedRecord = confirmedRecord || (Array.isArray(updatedRows) && updatedRows[0]) || {
-          ...currentCollarRecord,
-          ...retryPayload,
-        };
+        const confirmedRecord = Array.isArray(confirmedData)
+          ? confirmedData[0]
+          : confirmedData;
+
+        if (!confirmedRecord) {
+          throw new Error('No se pudo confirmar el guardado del perfil.');
+        }
+
+        const savedRecord = confirmedRecord;
 
         if (missingComportamientosColumn && !Array.isArray(savedRecord.comportamientos)) {
           savedRecord.comportamientos = behaviors;
