@@ -3416,75 +3416,89 @@ if (vacationStatus) {
       }
     }
 
-    async function updateCollarStatusInDb(newStatus) {
-      if (!currentCollarRecord) return;
-      const collarId = currentCollarRecord.id;
-      const previousStatus = currentCollarRecord.estado;
-      const now = Date.now();
-      const lastLostTs = lastLostActivatedAtByCollar[collarId] || 0;
+async function updateCollarStatusInDb(newStatus) {
+  if (!currentCollarRecord) return;
+  const collarId = currentCollarRecord.id;
+  const previousStatus = currentCollarRecord.estado;
+  const now = Date.now();
+  const lastLostTs = lastLostActivatedAtByCollar[collarId] || 0;
 
-      if (newStatus === 'activo') {
-        if (lastLostTs > 0 && now - lastLostTs < activeAfterLostCooldownMs) {
-          const remainingMs = activeAfterLostCooldownMs - (now - lastLostTs);
-          const remainingSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
-          showToast(`Espera ${remainingSeconds} s para marcar En casa (Activo).`);
-          return;
-        }
-        delete lastStatusChangeByCollar[collarId];
-      } else if (newStatus === 'perdido' && previousStatus === 'perdido' && lastLostTs > 0 && now - lastLostTs < statusChangeCooldownMs) {
-        const remainingMs = statusChangeCooldownMs - (now - lastLostTs);
-        const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
-        showToast(`Espera ${remainingMinutes} min antes de volver a marcar como perdido.`);
-        return;
-      } else if (newStatus === 'perdido' && lastLostTs > 0 && now - lastLostTs < statusChangeCooldownMs) {
-        const remainingMs = statusChangeCooldownMs - (now - lastLostTs);
-        const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
-        showToast(`Espera ${remainingMinutes} min antes de volver a activar Perdido.`);
-        return;
-      }
-
-      try {
-        const updatePayload = { estado: newStatus };
-        if (newStatus === 'perdido') {
-          updatePayload.ultimo_aviso_red = new Date().toISOString();
-          lostAlertTimestampByCollar[collarId] = updatePayload.ultimo_aviso_red;
-          delete locationSentStateByCollar[collarId];
-          delete approxSentForSessionByCollar[collarId];
-        }
-
-        const { data, error } = await supabaseClient
-          .from('collares')
-          .update(updatePayload)
-          .eq('id', collarId)
-          .select()
-          .single();
-
-        if (error) throw error;
-        if (newStatus === 'perdido') {
-          lastLostActivatedAtByCollar[collarId] = now;
-          lastStatusChangeByCollar[collarId] = now;
-        } else {
-          lastStatusChangeByCollar[collarId] = 0;
-        }
-        currentCollarRecord = data;
-        renderPublicProfile(data);
-
-        if (newStatus === 'perdido') {
-          const makeResult = await notifyMakeLostPetFacebook(data);
-          if (makeResult && makeResult.ok) {
-            showToast('🚨 Alerta de PERDIDO activada y enviada para publicar en la red.');
-          } else {
-            showToast('🚨 Alerta de PERDIDO activada.');
-          }
-        } else if (previousStatus === 'perdido') {
-          showToast(`🏡 ¡Qué alegría! ${data.nombre || 'Tu mascota'} ya está en casa y bien.`);
-        } else {
-          showToast('🏡 Estado cambiado a EN CASA (Activo).');
-        }
-      } catch (err) {
-        showToast(`No se pudo actualizar estado: ${err && err.message ? err.message : err}`);
-      }
+  if (newStatus === 'activo') {
+    if (lastLostTs > 0 && now - lastLostTs < activeAfterLostCooldownMs) {
+      const remainingMs = activeAfterLostCooldownMs - (now - lastLostTs);
+      const remainingSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
+      showToast(`Espera ${remainingSeconds} s para marcar En casa (Activo).`);
+      return;
     }
+    delete lastStatusChangeByCollar[collarId];
+  } else if (newStatus === 'perdido' && previousStatus === 'perdido' && lastLostTs > 0 && now - lastLostTs < statusChangeCooldownMs) {
+    const remainingMs = statusChangeCooldownMs - (now - lastLostTs);
+    const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+    showToast(`Espera ${remainingMinutes} min antes de volver a marcar como perdido.`);
+    return;
+  } else if (newStatus === 'perdido' && lastLostTs > 0 && now - lastLostTs < statusChangeCooldownMs) {
+    const remainingMs = statusChangeCooldownMs - (now - lastLostTs);
+    const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+    showToast(`Espera ${remainingMinutes} min antes de volver a activar Perdido.`);
+    return;
+  }
+
+  try {
+    if (!ownerSessionToken) {
+      throw new Error('Tu sesión ha expirado. Ingresa nuevamente tu PIN.');
+    }
+
+    if (newStatus === 'perdido') {
+      lostAlertTimestampByCollar[collarId] = new Date().toISOString();
+      delete locationSentStateByCollar[collarId];
+      delete approxSentForSessionByCollar[collarId];
+    }
+
+    const { data: updatedData, error } = await supabaseClient.rpc(
+      'cambiar_estado_collar_dueno',
+      {
+        p_collar_id: collarId,
+        p_token: ownerSessionToken,
+        p_nuevo_estado: newStatus
+      }
+    );
+
+    if (error) throw error;
+    if (!updatedData) throw new Error('No se recibieron los datos actualizados.');
+
+    // Conservar los demás datos del registro que devuelve la ficha actual.
+    const data = { ...currentCollarRecord, ...updatedData };
+
+    if (newStatus === 'perdido') {
+      lastLostActivatedAtByCollar[collarId] = now;
+      lastStatusChangeByCollar[collarId] = now;
+
+      if (data.ultimo_aviso_red) {
+        lostAlertTimestampByCollar[collarId] = data.ultimo_aviso_red;
+      }
+    } else {
+      lastStatusChangeByCollar[collarId] = 0;
+    }
+
+    currentCollarRecord = data;
+    renderPublicProfile(data);
+
+    if (newStatus === 'perdido') {
+      const makeResult = await notifyMakeLostPetFacebook(data);
+      if (makeResult && makeResult.ok) {
+        showToast('🚨 Alerta de PERDIDO activada y enviada para publicar en la red.');
+      } else {
+        showToast('🚨 Alerta de PERDIDO activada.');
+      }
+    } else if (previousStatus === 'perdido') {
+      showToast(`🏡 ¡Qué alegría! ${data.nombre || 'Tu mascota'} ya está en casa y bien.`);
+    } else {
+      showToast('🏡 Estado cambiado a EN CASA (Activo).');
+    }
+  } catch (err) {
+    showToast(`No se pudo actualizar estado: ${err && err.message ? err.message : err}`);
+  }
+}
 
     async function loadScanHistoryForOwner(collarId) {
       const listEl = document.getElementById('owner-scan-history-list');
